@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <title>Ad Display</title>
+  <style>
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      background: black;
+      color: white;
+      font-size: 24px;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+    }
+
+    #adWrapper {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    video,
+    img {
+      width: 100vw;
+      height: 100vh;
+      object-fit: cover;
+      /* makes it fill screen */
+    }
+
+    #adText {
+      position: absolute;
+      bottom: 20px;
+      background: rgba(0, 0, 0, 0.6);
+      padding: 8px 20px;
+      border-radius: 8px;
+      font-size: 20px;
+    }
+
+    button {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      font-size: 16px;
+      padding: 8px 16px;
+      z-index: 10;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="adWrapper">
+    <img id="adImage" src="" alt="Ad" style="display: none" />
+    <video id="adVideo" style="display: none" autoplay muted playsinline></video>
+    <div id="adText"></div>
+  </div>
+
+  <button id="triggerBtn">Start Ad Cycle</button>
+
+  <script>
+    const adImage = document.getElementById("adImage");
+    const adVideo = document.getElementById("adVideo");
+    const adText = document.getElementById("adText");
+    const triggerBtn = document.getElementById("triggerBtn");
+
+    let currentLoopInterval = null;
+
+    const evtSource = new EventSource(
+      "https://adbackend.click/api/v1/ad-schedule/sse/adCycle"
+    );
+
+    evtSource.onmessage = async (event) => {
+      const ad = JSON.parse(event.data);
+      console.log("Received ad:", ad);
+
+      adText.innerText = ad.adDetails || "";
+
+      if (currentLoopInterval) {
+        clearInterval(currentLoopInterval);
+        currentLoopInterval = null;
+      }
+
+      if (ad.adVideoUrl) {
+        adVideo.style.display = "block";
+        adImage.style.display = "none";
+
+        try {
+          await adVideo.pause();
+        } catch (e) {
+          console.warn("Pause failed:", e);
+        }
+
+        adVideo.src = ad.adVideoUrl;
+        adVideo.currentTime = 0;
+
+        try {
+          await adVideo.play();
+        } catch (err) {
+          console.error("Video play error:", err);
+        }
+
+        const startTime = Date.now();
+
+        currentLoopInterval = setInterval(async () => {
+          const elapsed = (Date.now() - startTime) / 1000;
+          if (elapsed >= 30) {
+            clearInterval(currentLoopInterval);
+            currentLoopInterval = null;
+            try {
+              await adVideo.pause();
+            } catch (e) {
+              console.warn("Pause after 30s failed:", e);
+            }
+            adVideo.src = "";
+            adVideo.style.display = "none";
+          } else if (adVideo.ended) {
+            adVideo.currentTime = 0;
+            try {
+              await adVideo.play();
+            } catch (err) {
+              console.warn("Loop replay failed:", err);
+            }
+          }
+        }, 500);
+      } else {
+        // Image ad
+        adImage.src = ad.adImageUrl;
+        adImage.style.display = "block";
+        adVideo.style.display = "none";
+
+        try {
+          await adVideo.pause();
+        } catch (e) {
+          console.warn("Pause before image display failed:", e);
+        }
+        adVideo.src = "";
+
+        setTimeout(() => {
+          console.log("Finished displaying image ad.");
+        }, 30000);
+      }
+    };
+
+    triggerBtn.onclick = async () => {
+      const payload = {
+        screenId: "SCR39448",
+
+      };
+      try {
+        const res = await fetch(
+          "https://adbackend.click/api/v1/ad-schedule/sse/trigger",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          }
+        );
+        const data = await res.json();
+        alert(data.message || "Ad cycle triggered!");
+      } catch (err) {
+        alert("Failed to trigger ad cycle: " + err);
+      }
+    };
+  </script>
+</body>
+
+</html>
